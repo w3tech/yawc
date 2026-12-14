@@ -160,7 +160,7 @@ use tokio_util::codec::Framed;
 use url::{Host, Url};
 
 // Re-exports
-pub use crate::compression::DeflatePool;
+pub use crate::compression::{DeflatePool, SharedCompression};
 pub use crate::stream::MaybeTlsStream;
 #[cfg(feature = "http2")]
 pub use builder::HttpVersion;
@@ -1177,6 +1177,13 @@ impl<S> WebSocket<S>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    /// The deflate settings this connection compresses its messages with, when they let a
+    /// message be compressed once for many connections: permessage-deflate was negotiated and
+    /// this side resets its dictionary after every message. `None` otherwise.
+    pub fn shared_compression(&self) -> Option<SharedCompression> {
+        self.streaming.shared_compression()
+    }
+
     /// Splits the [`WebSocket`] into its low-level components for advanced usage.
     ///
     /// # Safety

@@ -180,6 +180,11 @@ impl<S> Streaming<S>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    /// The outgoing deflate settings messages can be compressed with in advance, if any.
+    pub(crate) fn shared_compression(&self) -> Option<crate::compression::SharedCompression> {
+        self.deflate.as_ref().and_then(|deflate| deflate.shared())
+    }
+
     pub(crate) fn new(role: Role, stream: S, read_buf: Bytes, negotiated: &Negotiation) -> Self {
         let decoder = codec::Decoder::new(role, negotiated.max_payload_read);
         let encoder = codec::Encoder::new(role);
@@ -504,7 +509,12 @@ where
             && item.is_fin()
             && item.payload.len() < this.compression_threshold;
         let should_compress = !item.opcode.is_control() && !small_message;
-        if should_compress {
+        if item.is_compressed {
+            // Compressed by the caller (Frame::precompressed_*): it goes out as is.
+            if this.deflate.is_none() {
+                return Err(WebSocketError::CompressionNotSupported);
+            }
+        } else if should_compress {
             if let Some(deflate) = this.deflate.as_mut() {
                 let output = deflate.compress(&item.payload, item.is_fin())?;
                 // Set the RSV1 bit only when we are not streaming

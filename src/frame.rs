@@ -278,6 +278,36 @@ impl Frame {
         }
     }
 
+    /// Creates a text frame whose payload is already compressed with permessage-deflate.
+    ///
+    /// The payload must be what [`SharedCompression::compress`](crate::SharedCompression::compress)
+    /// returns for the connection's [`shared_compression`](crate::WebSocket::shared_compression):
+    /// one whole message, deflated without context takeover. The frame goes out as is, with
+    /// RSV1 set, so a message sent to many connections is compressed once instead of once per
+    /// connection. Sending it on a connection without permessage-deflate fails with
+    /// [`WebSocketError::CompressionNotSupported`](crate::WebSocketError::CompressionNotSupported).
+    pub fn precompressed_text(payload: impl Into<Bytes>) -> Self {
+        Self {
+            fin: true,
+            opcode: OpCode::Text,
+            mask: None,
+            payload: payload.into(),
+            is_compressed: true,
+        }
+    }
+
+    /// Creates a binary frame whose payload is already compressed with permessage-deflate;
+    /// see [`Frame::precompressed_text`].
+    pub fn precompressed_binary(payload: impl Into<Bytes>) -> Self {
+        Self {
+            fin: true,
+            opcode: OpCode::Binary,
+            mask: None,
+            payload: payload.into(),
+            is_compressed: true,
+        }
+    }
+
     /// Creates a binary frame with the given payload.
     ///
     /// # Example

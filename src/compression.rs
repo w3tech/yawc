@@ -353,6 +353,30 @@ impl CompressionConfig {
     }
 }
 
+/// The outgoing deflate settings of a connection that compresses every message on its own,
+/// without context takeover.
+///
+/// Connections with equal values turn a message into the same bytes, so a server sending one
+/// message to many of them can compress it once with [`SharedCompression::compress`] and send
+/// the result with [`Frame::precompressed_text`](crate::Frame::precompressed_text). A connection
+/// with context takeover has none: its output depends on what it sent before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SharedCompression {
+    level: u32,
+    window_bits: Option<u8>,
+}
+
+impl SharedCompression {
+    /// Compresses one whole message the way a connection with these settings would.
+    pub fn compress(&self, message: &[u8]) -> io::Result<Bytes> {
+        let config = HalfConfig {
+            no_context_takeover: true,
+            window_bits: self.window_bits,
+        };
+        Compressor::new(CompressionLevel::new(self.level), config).compress(message, true)
+    }
+}
+
 /// Compresses WebSocket payloads with permessage-deflate.
 ///
 /// In no-context-takeover mode the dictionary is reset after each message, lowering
@@ -377,6 +401,14 @@ impl Compressor {
             config,
             pool: None,
         }
+    }
+
+    /// The settings connections share when this one has no context takeover.
+    pub(crate) fn shared(&self) -> Option<SharedCompression> {
+        self.config.no_context_takeover.then(|| SharedCompression {
+            level: self.level.level(),
+            window_bits: self.config.window_bits,
+        })
     }
 
     /// Compresses the given input data and returns the compressed output.
