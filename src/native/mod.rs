@@ -160,7 +160,7 @@ use tokio_util::codec::Framed;
 use url::{Host, Url};
 
 // Re-exports
-pub use crate::compression::{DeflatePool, SharedCompression};
+pub use crate::compression::{DeflatePool, SharedCompression, SharedCompressor};
 pub use crate::stream::MaybeTlsStream;
 #[cfg(feature = "http2")]
 pub use builder::HttpVersion;
@@ -531,6 +531,12 @@ impl FragmentLayer {
             );
         }
 
+        // A precompressed frame goes out whole: split, its continuations would carry RSV1 and
+        // its first fragment would be compressed again (RFC 7692 §6.1).
+        if frame.is_compressed {
+            self.outgoing_fragments.push_back(frame);
+            return;
+        }
         let max_fragment_size = self.fragment_size.unwrap_or(usize::MAX);
         self.outgoing_fragments
             .extend(frame.into_fragments(max_fragment_size));

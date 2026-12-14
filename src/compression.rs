@@ -369,11 +369,28 @@ pub struct SharedCompression {
 impl SharedCompression {
     /// Compresses one whole message the way a connection with these settings would.
     pub fn compress(&self, message: &[u8]) -> io::Result<Bytes> {
+        self.compressor().compress(message)
+    }
+
+    /// A compressor for many messages with these settings: it keeps its deflate state and
+    /// resets it after each message, instead of building one per message.
+    pub fn compressor(&self) -> SharedCompressor {
         let config = HalfConfig {
             no_context_takeover: true,
             window_bits: self.window_bits,
         };
-        Compressor::new(CompressionLevel::new(self.level), config).compress(message, true)
+        SharedCompressor(Compressor::new(CompressionLevel::new(self.level), config))
+    }
+}
+
+/// Compresses messages one after another with a [`SharedCompression`]'s settings; see
+/// [`SharedCompression::compressor`].
+pub struct SharedCompressor(Compressor);
+
+impl SharedCompressor {
+    /// Compresses one whole message; the same bytes [`SharedCompression::compress`] gives.
+    pub fn compress(&mut self, message: &[u8]) -> io::Result<Bytes> {
+        self.0.compress(message, true)
     }
 }
 

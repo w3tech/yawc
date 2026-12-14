@@ -83,3 +83,51 @@ async fn a_precompressed_frame_needs_negotiated_compression() {
         .await;
     assert!(matches!(err, Err(WebSocketError::CompressionNotSupported)));
 }
+
+#[tokio::test]
+async fn a_reused_compressor_gives_what_compress_gives() {
+    let (server, _client) = pair(Some(NO_TAKEOVER));
+    let shared = server.shared_compression().unwrap();
+    let mut compressor = shared.compressor();
+    for message in [
+        &b"first message, first message"[..],
+        b"second",
+        &[b'z'; 5000][..],
+    ] {
+        assert_eq!(
+            compressor.compress(message).unwrap(),
+            shared.compress(message).unwrap()
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_precompressed_frame_is_not_split_by_fragment_size() {
+    let (server, client) = duplex(128 * 1024);
+    let options = Options::default().with_low_latency_compression();
+    let mut server = WebSocket::from_stream_with_extensions(
+        server,
+        Role::Server,
+        Some(NO_TAKEOVER),
+        options.clone().with_max_fragment_size(16),
+    )
+    .unwrap();
+    let mut client =
+        WebSocket::from_stream_with_extensions(client, Role::Client, Some(NO_TAKEOVER), options)
+            .unwrap();
+    let message = r#"{"seq":2,"payload":"a message longer than one sixteen-byte fragment"}"#;
+    let bytes = server
+        .shared_compression()
+        .unwrap()
+        .compress(message.as_bytes())
+        .unwrap();
+    assert!(bytes.len() > 16, "split if it were fragmented");
+    server.send(Frame::precompressed_text(bytes)).await.unwrap();
+    server.send(Frame::text(message)).await.unwrap();
+    for _ in 0..2 {
+        assert_eq!(
+            client.next().await.unwrap().payload().as_ref(),
+            message.as_bytes()
+        );
+    }
+}
